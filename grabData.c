@@ -2,6 +2,7 @@
 //#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include <assert.h>
 #include "zlib.h"
@@ -76,47 +77,89 @@ void main(int argc, char *argv[]) {
 
             printf(", fn - %d, len - %d\n", outBuff[0], len);
             remove("out.txt");
-            out = fopen("out.txt", "ab");
-            int min = 0;
+            out = fopen("out.txt", "wb");
 
-            for(int h=0; h<(img.height); h++) {
-                outBuff[h*(img.width*3+2)] = 0xbb;
-                switch (outBuff[h*(img.width*3+1)]) {
+            for(int h=0; h<img.height; h++) {
+                int pxwidth = img.width*3+1;
+                int sect = h*(pxwidth);
+                int min;
+
+                switch (outBuff[sect]) {
                     case 0:
-                        fwrite(outBuff, len, 1, out);
+                        fwrite(outBuff+sect, pxwidth, 1, out);
                         break;
 
                     case 1:
-                        fwrite(outBuff, 1, 1, out);
+                        fwrite(outBuff+sect, 1, 1, out);
                         min = 3;
 
-                        for(int i=1; i<(img.width*3+1); i++) {
+                        for(int i=1; i<(pxwidth); i++) {
                             if (i > min) {
-                                outBuff[h+i+(h*img.width*3)] += outBuff[h+i+(h*img.width*3)-min];
+                                outBuff[sect+i] += outBuff[sect+i-min];
                             }
-                            fwrite(outBuff+h+i+(img.width*h*3), 1, 1, out);
+                            fwrite(outBuff+sect+i, 1, 1, out);
                         }
                         break;
-                    case 2:
-                        fwrite(outBuff, len, 1, out);
 
-                        // for(int i=1; i<(img.width*3+1); i++) {
-                        //     if (h > 0) {
-                        //         outBuff[h+i+(h*img.width*3)] += outBuff[h+i+((h-1)*img.width*3)];
-                        //     }
-                        //     fwrite(outBuff+h+i+(img.width*h*3), 1, 1, out);
-                        // }
+                    case 2:
+                        fwrite(outBuff+sect, 1, 1, out);
+
+                        for(int i=1; i<(pxwidth); i++) {
+                            if (h > 0) {
+                                outBuff[sect+i] += outBuff[sect+i-pxwidth];
+                            }
+                            fwrite(outBuff+sect+i, 1, 1, out);
+                        }
                         break;
+                        
                     case 3:
-                        fwrite(outBuff, len, 1, out);
+                        fwrite(outBuff+sect, 1, 1, out);
+                        min = 3;
+
+                        for(int i=1; i<(pxwidth); i++) {
+                            int a = outBuff[sect+i-pxwidth];
+                            int b = outBuff[sect+i-min];
+
+                            if (h <= 0) { b = outBuff[sect+i-pxwidth]; }
+                            if (i <= min) { a = outBuff[sect+i-min]; }
+
+                            outBuff[sect+i] += floor((outBuff[sect+i-pxwidth] + outBuff[sect+i-min]) / 2);
+                            fwrite(outBuff+sect+i, 1, 1, out);
+                        }
                         break;
+
                     case 4:
-                        fwrite(outBuff, len, 1, out);
+                        fwrite(outBuff+sect, 1, 1, out);
+                        min = 3;
+
+                        for(int i=1; i<(pxwidth); i++) {
+                            if (h > 0 && i > min) {
+                                int a = outBuff[sect+i-pxwidth];
+                                int b = outBuff[sect+i-min];
+                                int c = outBuff[sect+i-min-pxwidth];
+
+                                int p = a + b - c;
+                                int pa = abs(p - a);
+                                int pb = abs(p - b);
+                                int pc = abs(p - c);
+                                int Pr = 0;
+                                if (pa <= pb && pa <= pc) {Pr = a;}
+                                else if (pb <= pc) {Pr = b;}
+                                else {Pr = c;}
+
+                                outBuff[sect+i] += Pr;
+                            }
+                            fwrite(outBuff+sect+i, 1, 1, out);
+                        }
                         break;
                 }
             }
 
             fclose(out);
+            // free(buffer);
+            // free(outBuff);
+            // unsigned char *buffer = calloc(CHUNK, 1);
+            // unsigned char *outBuff = calloc(CHUNK, 1);
         }
         else if (headers[i-1] == 0) { //IHDR
             printf("IHDR, %d\n", headers[i]);
@@ -135,12 +178,12 @@ void main(int argc, char *argv[]) {
 
 // Create integer from the buffer hex values
 int readBuff(FILE *file, unsigned char buffer[], bool typeInt) {
-    int data = 0;
+    unsigned long int data = 0;
 
     if (typeInt == true) {
         fread(buffer, 4, 1, file);
-        //printf("%02x%02x%02x%02x", buffer[0], buffer[1], buffer[2], buffer[3]);
-        data = buffer[0] << 12 | buffer[1] << 8 | buffer[2] << 4 | buffer[3];
+        // printf("%02x%02x%02x%02x\n", buffer[0], buffer[1], buffer[2], buffer[3]);
+        data = buffer[0] << 24 | buffer[1] << 16 | buffer[2] << 8 | buffer[3];
 
     } else {
         fread(buffer, 1, 1, file);
@@ -148,7 +191,6 @@ int readBuff(FILE *file, unsigned char buffer[], bool typeInt) {
         //printf("%02x", buffer[0]);
     }
 
-    //printf("\n");
     return data;
 }
 
