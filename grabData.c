@@ -5,10 +5,9 @@
 
 #include <assert.h>
 #include "zlib.h"
-#define CHUNK 16384
 
 int readBuff(FILE *file, unsigned char buffer[], bool typeInt);
-int findHeaders(FILE *file, unsigned char buffer[], unsigned char headers[]);
+int findHeaders(FILE *file, unsigned char buffer[], unsigned int headers[]);
 
 int zdecomp(int len, FILE *file);
 int inf(int availIn, unsigned char in[], unsigned char out[], int* havePtr);
@@ -27,9 +26,9 @@ struct idat {
 };
 
 void main(int argc, char *argv[]) {
-    unsigned char buffer[64];
-    //unsigned char outBuff[65536];
-    unsigned char headers[100];
+    unsigned char buffer[256];
+    unsigned char outBuff[256];
+    unsigned int headers[100];
     FILE *file = fopen(argv[1], "r");
     
     // Check for PNG Malformation
@@ -63,25 +62,39 @@ void main(int argc, char *argv[]) {
 
     for(int i=1; i<headLen; i+=2) {
         if (headers[i-1] == 2) { //IDAT
-            printf("IDAT\n");
+            printf("IDAT, %d\n", headers[i]);
             fseek(file, headers[i]+4, 0);
 
-            int len = headers[i+2]-headers[i]-8;
+            int len = headers[i+2]-headers[i]-4;
+            int read = 0;
 
-            zdecomp(len, file);
-            printf("%d\n", headers[i]);
+            do {
+                read = len - sizeof(buffer);
+                int size = 0;
 
-            fclose(file);
-            return;
+                if (sizeof(buffer) > len) {
+                    size = fread(buffer, 1, len, file);
+                } else {
+                    size = fread(buffer, 1, sizeof(buffer), file);
+                }
+                uLongf outBuffLen = sizeof(outBuff);
+                uncompress(outBuff, &outBuffLen, buffer, (uLong)size);
+
+                for(int i=0; i<len; i++) {
+                    printf("%02x:", outBuff[i]);
+                }
+            } while(read < len);
+
+            printf("\n");
         }
         else if (headers[i-1] == 0) { //IHDR
-            printf("IHDR\n");
+            printf("IHDR, %d\n", headers[i]);
         }
         else if (headers[i-1] == 3) { //IEND
-            printf("IEND\n");
+            printf("IEND, %d\n", headers[i]);
         }
         else if (headers[i-1] == 1) { //PLTE
-            printf("PLTE\n");
+            printf("PLTE, %d\n", headers[i]);
         }
     }
 
@@ -109,7 +122,7 @@ int readBuff(FILE *file, unsigned char buffer[], bool typeInt) {
 }
 
 // Even numbers == type, Odd numbers == byte
-int findHeaders(FILE *file, unsigned char buffer[], unsigned char headers[]) {
+int findHeaders(FILE *file, unsigned char buffer[], unsigned int headers[]) {
     int byte = 0;
     int head = 0;
     bool found = false;
@@ -142,100 +155,4 @@ int findHeaders(FILE *file, unsigned char buffer[], unsigned char headers[]) {
         fseek(file, byte, 0);
     }
     return head;
-}
-
-int inf(int availIn, unsigned char in[], unsigned char out[], int* havePtr) {
-    int ret;
-    z_stream strm;
-
-    /* allocate inflate state */
-    strm.zalloc = Z_NULL;
-    strm.zfree = Z_NULL;
-    strm.opaque = Z_NULL;
-    strm.avail_in = 0;
-    strm.next_in = Z_NULL;
-    ret = inflateInit(&strm);
-    if (ret != Z_OK)
-        return ret;
-
-    /* decompress until deflate stream ends or end of file */
-    do {
-        strm.avail_in = availIn;
-        // if (ferror(source)) {
-        //     (void)inflateEnd(&strm);
-        //     return Z_ERRNO;
-        // }
-        if (strm.avail_in == 0)
-            break;
-        strm.next_in = in;
-
-        /* run inflate() on input until output buffer not full */
-        do {
-            strm.avail_out = CHUNK;
-            strm.next_out = out;
-            ret = inflate(&strm, Z_NO_FLUSH);
-            assert(ret != Z_STREAM_ERROR);  /* state not clobbered */
-            switch (ret) {
-            case Z_NEED_DICT:
-                ret = Z_DATA_ERROR;     /* and fall through */
-            case Z_DATA_ERROR:
-            case Z_MEM_ERROR:
-                (void)inflateEnd(&strm);
-                return ret;
-            }
-            *havePtr = CHUNK - strm.avail_out;
-            // fwrite(out, 1, have, dest);
-            // if (fwrite(out, 1, have, dest) != have || ferror(dest)) {//
-            //     (void)inflateEnd(&strm);
-            //     return Z_ERRNO;
-            // }
-        } while (strm.avail_out == 0);
-
-        /* done when inflate() says it's done */
-    } while (ret != Z_STREAM_END);
-
-    /* clean up and return */
-    (void)inflateEnd(&strm);
-    return ret == Z_STREAM_END ? Z_OK : Z_DATA_ERROR;
-}
-
-/* report a zlib or i/o error */
-void zerr(int ret)
-{
-    fputs("zpipe: ", stderr);
-    switch (ret) {
-    case Z_ERRNO:
-        if (ferror(stdin))
-            fputs("error reading stdin\n", stderr);
-        if (ferror(stdout))
-            fputs("error writing stdout\n", stderr);
-        break;
-    case Z_STREAM_ERROR:
-        fputs("invalid compression level\n", stderr);
-        break;
-    case Z_DATA_ERROR:
-        fputs("invalid or incomplete deflate data\n", stderr);
-        break;
-    case Z_MEM_ERROR:
-        fputs("out of memory\n", stderr);
-        break;
-    case Z_VERSION_ERROR:
-        fputs("zlib version mismatch!\n", stderr);
-    }
-}
-
-int zdecomp(int len, FILE *file) {
-    unsigned char in[CHUNK];
-    unsigned char out[CHUNK];
-    unsigned have;
-    int* havePtr = &have;
-
-    int avail_in = fread(in, 1, len, file);
-
-    inf(avail_in, in, out, havePtr);
-
-    for(int i=0; i<have; i++) {
-        printf("%x:", out[i]);
-    }
-    printf("\n");
 }
