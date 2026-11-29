@@ -1,10 +1,11 @@
 #include <stdio.h>
 //#include <stdint.h>
-//#include <stdlib.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <assert.h>
 #include "zlib.h"
+#define CHUNK 65536
 
 int readBuff(FILE *file, unsigned char buffer[], bool typeInt);
 int findHeaders(FILE *file, unsigned char buffer[], unsigned int headers[]);
@@ -26,10 +27,11 @@ struct idat {
 };
 
 void main(int argc, char *argv[]) {
-    unsigned char buffer[256];
-    unsigned char outBuff[256];
-    unsigned int headers[100];
+    unsigned char *buffer = calloc(CHUNK, 1);
+    unsigned char *outBuff = calloc(CHUNK, 1);
+    unsigned int *headers = calloc(100, sizeof(int));
     FILE *file = fopen(argv[1], "r");
+    FILE *out;
     
     // Check for PNG Malformation
     fread(buffer, 8, 1, file);
@@ -62,30 +64,59 @@ void main(int argc, char *argv[]) {
 
     for(int i=1; i<headLen; i+=2) {
         if (headers[i-1] == 2) { //IDAT
-            printf("IDAT, %d\n", headers[i]);
+            printf("IDAT, %d", headers[i]);
             fseek(file, headers[i]+4, 0);
 
             int len = headers[i+2]-headers[i]-4;
-            int read = 0;
 
-            do {
-                read = len - sizeof(buffer);
-                int size = 0;
+            unsigned long size = fread(buffer, 1, len, file);
+            uLongf outBuffLen = CHUNK;
 
-                if (sizeof(buffer) > len) {
-                    size = fread(buffer, 1, len, file);
-                } else {
-                    size = fread(buffer, 1, sizeof(buffer), file);
+            uncompress(outBuff, &outBuffLen, buffer, size);
+
+            printf(", fn - %d, len - %d\n", outBuff[0], len);
+            remove("out.txt");
+            out = fopen("out.txt", "ab");
+            int min = 0;
+
+            for(int h=0; h<(img.height); h++) {
+                outBuff[h*(img.width*3+2)] = 0xbb;
+                switch (outBuff[h*(img.width*3+1)]) {
+                    case 0:
+                        fwrite(outBuff, len, 1, out);
+                        break;
+
+                    case 1:
+                        fwrite(outBuff, 1, 1, out);
+                        min = 3;
+
+                        for(int i=1; i<(img.width*3+1); i++) {
+                            if (i > min) {
+                                outBuff[h+i+(h*img.width*3)] += outBuff[h+i+(h*img.width*3)-min];
+                            }
+                            fwrite(outBuff+h+i+(img.width*h*3), 1, 1, out);
+                        }
+                        break;
+                    case 2:
+                        fwrite(outBuff, len, 1, out);
+
+                        // for(int i=1; i<(img.width*3+1); i++) {
+                        //     if (h > 0) {
+                        //         outBuff[h+i+(h*img.width*3)] += outBuff[h+i+((h-1)*img.width*3)];
+                        //     }
+                        //     fwrite(outBuff+h+i+(img.width*h*3), 1, 1, out);
+                        // }
+                        break;
+                    case 3:
+                        fwrite(outBuff, len, 1, out);
+                        break;
+                    case 4:
+                        fwrite(outBuff, len, 1, out);
+                        break;
                 }
-                uLongf outBuffLen = sizeof(outBuff);
-                uncompress(outBuff, &outBuffLen, buffer, (uLong)size);
+            }
 
-                for(int i=0; i<len; i++) {
-                    printf("%02x:", outBuff[i]);
-                }
-            } while(read < len);
-
-            printf("\n");
+            fclose(out);
         }
         else if (headers[i-1] == 0) { //IHDR
             printf("IHDR, %d\n", headers[i]);
