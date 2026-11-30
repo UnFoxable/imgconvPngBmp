@@ -12,12 +12,16 @@
 int readBuff(FILE *file, unsigned char buffer[], bool typeInt);
 int findHeaders(FILE *file, unsigned char buffer[], unsigned int headers[]);
 
+void make_crc_table(void);
+unsigned long update_crc(unsigned long crc, unsigned char *buf, int len);
+unsigned long crc(unsigned char *buf, int len);
+
 struct ihdr {
     int width;
     int height;
     int bitDepth;
     int colorType;
-    unsigned char crc[4];
+    int crc;
 };
 
 void main(int argc, char *argv[]) {
@@ -43,15 +47,17 @@ void main(int argc, char *argv[]) {
     img.height = readBuff(file, buffer, true);
     img.bitDepth = readBuff(file, buffer, false);
     img.colorType = readBuff(file, buffer, false);
-    if (readBuff(file, buffer, false) != 0) { printf("Bad Compression method, Png Malformed"); }
-    if (readBuff(file, buffer, false) != 0) { printf("Bad Filter method, Png Malformed"); }
-    if (readBuff(file, buffer, false) != 0) { printf("Does not support interlacing, Png Malformed"); }
-    
-    fread(buffer, 4, 1, file);
-    memcpy(&img.crc, &buffer, 4);
-    // TODO: Add a CRC Check
+    if (readBuff(file, buffer, false) != 0) { printf("Bad Compression method, Png Malformed"); return; }
+    if (readBuff(file, buffer, false) != 0) { printf("Bad Filter method, Png Malformed"); return; }
+    if (readBuff(file, buffer, false) != 0) { printf("Does not support interlacing, Png Malformed"); return; }
+    img.crc = readBuff(file, buffer, true);
 
-    printf("Width: %d\nHeight: %d\nbitDepth: %d\ncolorType: %d\ncrc-start: %x\n", img.width, img.height, img.bitDepth, img.colorType, img.crc[0]);
+    // CRC Check
+    fseek(file, headers[1], 0);
+    fread(buffer, 17, 1, file);
+    if((int)crc(buffer, 17) != img.crc) { printf("CRC Failed\n"); return; }
+
+    printf("Width: %d\nHeight: %d\nbitDepth: %d\ncolorType: %d\n", img.width, img.height, img.bitDepth, img.colorType);
 
     int z=1;
     while(headers[z-1] != 2) { z+=2; }
@@ -65,21 +71,28 @@ void main(int argc, char *argv[]) {
     unsigned char headerName[4];
     unsigned char *inBuff = realloc(buffer, totalLen);
     unsigned char *merge = calloc(1, 1);
+    int crcStore[2];
 
     // DO NOT TOUCH!!!
     // Parse through IDAT for length, identifier, data, crc
     do {
         fseek(file, first-4+read, 0);
         len = readBuff(file, merge, true);
-        fseek(file, first+4+read, 0);
 
-        merge = realloc(merge, len);
-        fread(merge, 1, len, file);
-        memcpy(inBuff+inLen, merge, len);
+        merge = realloc(merge, len+4);
+        // Read CRC into first 4 bytes of merge, then ignore those bytes until crc calculation (with merge+4)
+        fread(merge, 1, 4, file);
+
+        fread(merge+4, 1, len, file);
+        memcpy(inBuff+inLen, merge+4, len);
         inLen += len;
         read += len+12;
-        // TODO: Add a CRC Check instead of just skip
-        fseek(file, 8, SEEK_CUR);
+        // CRC
+        crcStore[0] = crc(merge, len+4);
+        crcStore[1] = readBuff(file, merge+4, true);
+        if(crcStore[0] != crcStore[1]) { printf("\nCRC Failed\n%x, %x", crcStore[0], crcStore[1]); return; }
+
+        fseek(file, 4, SEEK_CUR);
         fread(headerName, 1, 4, file);
     } while(headerName[0] != 0x49 || headerName[1] != 0x45 || headerName[2] != 0x4E || headerName[3] != 0x44);
     
@@ -103,11 +116,11 @@ void main(int argc, char *argv[]) {
 
         switch (outBuff[sect]) {
             case 0:
-                fwrite(outBuff+sect, pxwidth, 1, out);
+                fwrite(outBuff+sect+1, pxwidth-1, 1, out);
                 break;
 
             case 1:
-                fwrite(outBuff+sect, 1, 1, out);
+                // fwrite(outBuff+sect, 1, 1, out);
                 min = 3;
 
                 for(int i=1; i<(pxwidth); i++) {
@@ -119,7 +132,7 @@ void main(int argc, char *argv[]) {
                 break;
 
             case 2:
-                fwrite(outBuff+sect, 1, 1, out);
+                // fwrite(outBuff+sect, 1, 1, out);
 
                 for(int i=1; i<(pxwidth); i++) {
                     if (h > 0) {
@@ -130,7 +143,7 @@ void main(int argc, char *argv[]) {
                 break;
                 
             case 3:
-                fwrite(outBuff+sect, 1, 1, out);
+                // fwrite(outBuff+sect, 1, 1, out);
                 min = 3;
 
                 for(int i=1; i<(pxwidth); i++) {
@@ -146,7 +159,7 @@ void main(int argc, char *argv[]) {
                 break;
 
             case 4:
-                fwrite(outBuff+sect, 1, 1, out);
+                // fwrite(outBuff+sect, 1, 1, out);
                 min = 3;
 
                 for(int i=1; i<(pxwidth); i++) {
@@ -231,4 +244,54 @@ int findHeaders(FILE *file, unsigned char buffer[], unsigned int headers[]) {
         fseek(file, byte, 0);
     }
     return head;
+}
+
+/* CRC calc from w3.org */
+
+/* Table of CRCs of all 8-bit messages. */
+unsigned long crc_table[256];
+
+/* Flag: has the table been computed? Initially false. */
+int crc_table_computed = 0;
+
+/* Make the table for a fast CRC. */
+void make_crc_table(void)
+{
+  unsigned long c;
+  int n, k;
+
+  for (n = 0; n < 256; n++) {
+    c = (unsigned long) n;
+    for (k = 0; k < 8; k++) {
+      if (c & 1)
+        c = 0xedb88320L ^ (c >> 1);
+      else
+        c = c >> 1;
+    }
+    crc_table[n] = c;
+  }
+  crc_table_computed = 1;
+}
+/* Update a running CRC with the bytes buf[0..len-1]--the CRC
+   should be initialized to all 1's, and the transmitted value
+   is the 1's complement of the final running CRC (see the
+   crc() routine below). */
+
+unsigned long update_crc(unsigned long crc, unsigned char *buf, int len)
+{
+  unsigned long c = crc;
+  int n;
+
+  if (!crc_table_computed)
+    make_crc_table();
+  for (n = 0; n < len; n++) {
+    c = crc_table[(c ^ buf[n]) & 0xff] ^ (c >> 8);
+  }
+  return c;
+}
+
+/* Return the CRC of the bytes buf[0..len-1]. */
+unsigned long crc(unsigned char *buf, int len)
+{
+  return update_crc(0xffffffffL, buf, len) ^ 0xffffffffL;
 }
