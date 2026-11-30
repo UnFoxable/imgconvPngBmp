@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdbool.h>
 
 #include <assert.h>
 #include "zlib.h"
@@ -11,9 +12,6 @@
 int readBuff(FILE *file, unsigned char buffer[], bool typeInt);
 int findHeaders(FILE *file, unsigned char buffer[], unsigned int headers[]);
 
-int zdecomp(int len, FILE *file);
-int inf(int availIn, unsigned char in[], unsigned char out[], int* havePtr);
-
 struct ihdr {
     int width;
     int height;
@@ -21,17 +19,11 @@ struct ihdr {
     int colorType;
     unsigned char crc[4];
 };
-struct idat {
-    int deflate;
-    int zlib;
-    unsigned char crc[4];
-};
 
 void main(int argc, char *argv[]) {
     unsigned char *buffer = calloc(CHUNK, 1);
-    unsigned char *outBuff = calloc(CHUNK, 1);
-    unsigned int *headers = calloc(100, sizeof(int));
-    FILE *file = fopen(argv[1], "r");
+    unsigned int *headers = calloc(CHUNK, sizeof(int));
+    FILE *file = fopen(argv[1], "rb");
     FILE *out;
     
     // Check for PNG Malformation
@@ -41,11 +33,9 @@ void main(int argc, char *argv[]) {
         return;
     }
 
-    // When header is found, record its location in headers[]. headLen determines how many headers there are in total.
-    int headLen = findHeaders(file, buffer, headers);
-
+    // Find image Metadata
+    findHeaders(file, buffer, headers);
     struct ihdr img;
-    struct idat imgData;
 
     // Get IHDR header info (headers[1]+4 should always be 16)
     fseek(file, headers[1]+4, 0);
@@ -59,120 +49,132 @@ void main(int argc, char *argv[]) {
     
     fread(buffer, 4, 1, file);
     memcpy(&img.crc, &buffer, 4);
-    // Add a CRC Check
+    // TODO: Add a CRC Check
 
     printf("Width: %d\nHeight: %d\nbitDepth: %d\ncolorType: %d\ncrc-start: %x\n", img.width, img.height, img.bitDepth, img.colorType, img.crc[0]);
 
-    for(int i=1; i<headLen; i+=2) {
-        if (headers[i-1] == 2) { //IDAT
-            printf("IDAT, %d", headers[i]);
-            fseek(file, headers[i]+4, 0);
+    int z=1;
+    while(headers[z-1] != 2) { z+=2; }
+    unsigned long first = headers[z];
 
-            int len = headers[i+2]-headers[i]-4;
+    printf("IDAT - %d", first);
+    fseek(file, first-4, 0);
 
-            unsigned long size = fread(buffer, 1, len, file);
-            uLongf outBuffLen = CHUNK;
+    unsigned long read, inLen, len = 0;
+    unsigned long totalLen = (img.width*3+1)*img.height;
+    unsigned char headerName[4];
+    unsigned char *inBuff = realloc(buffer, totalLen);
+    unsigned char *merge = calloc(1, 1);
 
-            uncompress(outBuff, &outBuffLen, buffer, size);
+    // DO NOT TOUCH!!!
+    // Parse through IDAT for length, identifier, data, crc
+    do {
+        fseek(file, first-4+read, 0);
+        len = readBuff(file, merge, true);
+        fseek(file, first+4+read, 0);
 
-            printf(", fn - %d, len - %d\n", outBuff[0], len);
-            remove("out.txt");
-            out = fopen("out.txt", "wb");
+        merge = realloc(merge, len);
+        fread(merge, 1, len, file);
+        memcpy(inBuff+inLen, merge, len);
+        inLen += len;
+        read += len+12;
+        // TODO: Add a CRC Check instead of just skip
+        fseek(file, 8, SEEK_CUR);
+        fread(headerName, 1, 4, file);
+    } while(headerName[0] != 0x49 || headerName[1] != 0x45 || headerName[2] != 0x4E || headerName[3] != 0x44);
+    
+    uLongf outBuffLen = totalLen;
+    unsigned char *outBuff = calloc(totalLen, 1);
+    bool f = uncompress(outBuff, &outBuffLen, inBuff, read);
+    free(inBuff);
+    free(merge);
+    free(headers);
+    fclose(file);
 
-            for(int h=0; h<img.height; h++) {
-                int pxwidth = img.width*3+1;
-                int sect = h*(pxwidth);
-                int min;
+    printf(", fn - %d, len - %d\n", outBuff[0], len);
+    printf("%s uncompress\n", f?"failed":"succeeded");
+    remove("out.txt");
+    out = fopen("out.txt", "wb");
 
-                switch (outBuff[sect]) {
-                    case 0:
-                        fwrite(outBuff+sect, pxwidth, 1, out);
-                        break;
+    for(int h=0; h<img.height; h++) {
+        int pxwidth = img.width*3+1;
+        int sect = h*(pxwidth);
+        int min;
 
-                    case 1:
-                        fwrite(outBuff+sect, 1, 1, out);
-                        min = 3;
+        switch (outBuff[sect]) {
+            case 0:
+                fwrite(outBuff+sect, pxwidth, 1, out);
+                break;
 
-                        for(int i=1; i<(pxwidth); i++) {
-                            if (i > min) {
-                                outBuff[sect+i] += outBuff[sect+i-min];
-                            }
-                            fwrite(outBuff+sect+i, 1, 1, out);
-                        }
-                        break;
+            case 1:
+                fwrite(outBuff+sect, 1, 1, out);
+                min = 3;
 
-                    case 2:
-                        fwrite(outBuff+sect, 1, 1, out);
-
-                        for(int i=1; i<(pxwidth); i++) {
-                            if (h > 0) {
-                                outBuff[sect+i] += outBuff[sect+i-pxwidth];
-                            }
-                            fwrite(outBuff+sect+i, 1, 1, out);
-                        }
-                        break;
-                        
-                    case 3:
-                        fwrite(outBuff+sect, 1, 1, out);
-                        min = 3;
-
-                        for(int i=1; i<(pxwidth); i++) {
-                            int a = outBuff[sect+i-pxwidth];
-                            int b = outBuff[sect+i-min];
-
-                            if (h <= 0) { b = outBuff[sect+i-pxwidth]; }
-                            if (i <= min) { a = outBuff[sect+i-min]; }
-
-                            outBuff[sect+i] += floor((outBuff[sect+i-pxwidth] + outBuff[sect+i-min]) / 2);
-                            fwrite(outBuff+sect+i, 1, 1, out);
-                        }
-                        break;
-
-                    case 4:
-                        fwrite(outBuff+sect, 1, 1, out);
-                        min = 3;
-
-                        for(int i=1; i<(pxwidth); i++) {
-                            if (h > 0 && i > min) {
-                                int a = outBuff[sect+i-pxwidth];
-                                int b = outBuff[sect+i-min];
-                                int c = outBuff[sect+i-min-pxwidth];
-
-                                int p = a + b - c;
-                                int pa = abs(p - a);
-                                int pb = abs(p - b);
-                                int pc = abs(p - c);
-                                int Pr = 0;
-                                if (pa <= pb && pa <= pc) {Pr = a;}
-                                else if (pb <= pc) {Pr = b;}
-                                else {Pr = c;}
-
-                                outBuff[sect+i] += Pr;
-                            }
-                            fwrite(outBuff+sect+i, 1, 1, out);
-                        }
-                        break;
+                for(int i=1; i<(pxwidth); i++) {
+                    if (i > min) {
+                        outBuff[sect+i] += outBuff[sect+i-min];
+                    }
+                    fwrite(outBuff+sect+i, 1, 1, out);
                 }
-            }
+                break;
 
-            fclose(out);
-            // free(buffer);
-            // free(outBuff);
-            // unsigned char *buffer = calloc(CHUNK, 1);
-            // unsigned char *outBuff = calloc(CHUNK, 1);
-        }
-        else if (headers[i-1] == 0) { //IHDR
-            printf("IHDR, %d\n", headers[i]);
-        }
-        else if (headers[i-1] == 3) { //IEND
-            printf("IEND, %d\n", headers[i]);
-        }
-        else if (headers[i-1] == 1) { //PLTE
-            printf("PLTE, %d\n", headers[i]);
+            case 2:
+                fwrite(outBuff+sect, 1, 1, out);
+
+                for(int i=1; i<(pxwidth); i++) {
+                    if (h > 0) {
+                        outBuff[sect+i] += outBuff[sect+i-pxwidth];
+                    }
+                    fwrite(outBuff+sect+i, 1, 1, out);
+                }
+                break;
+                
+            case 3:
+                fwrite(outBuff+sect, 1, 1, out);
+                min = 3;
+
+                for(int i=1; i<(pxwidth); i++) {
+                    int a = 0;
+                    int b = 0;
+
+                    if (h > 0) { a = outBuff[sect+i-pxwidth]; }
+                    if (i > min) { b = outBuff[sect+i-min]; }
+
+                    outBuff[sect+i] += floor((a + b) / 2);
+                    fwrite(outBuff+sect+i, 1, 1, out);
+                }
+                break;
+
+            case 4:
+                fwrite(outBuff+sect, 1, 1, out);
+                min = 3;
+
+                for(int i=1; i<(pxwidth); i++) {
+                    int a = 0;
+                    int b = 0;
+                    int c = 0;
+
+                    if (h > 0) { a = outBuff[sect+i-pxwidth]; }
+                    if (i > min) { b = outBuff[sect+i-min]; }
+                    if (h > 0 && i > min) { c = outBuff[sect+i-min-pxwidth]; }
+
+                    int p = a + b - c;
+                    int pa = abs(p - a);
+                    int pb = abs(p - b);
+                    int pc = abs(p - c);
+                    int Pr = 0;
+                    if (pa <= pb && pa <= pc) {Pr = a;}
+                    else if (pb <= pc) {Pr = b;}
+                    else {Pr = c;}
+
+                    outBuff[sect+i] += Pr;
+                    fwrite(outBuff+sect+i, 1, 1, out);
+                }
+                break;
         }
     }
 
-    fclose(file);
+    fclose(out);
     return;
 }
 
@@ -217,11 +219,12 @@ int findHeaders(FILE *file, unsigned char buffer[], unsigned int headers[]) {
             headers[head] = 2;
             headers[head+1] = byte;
             head += 2;
+            return head;
         } else if (buffer[0] == 0x49 && buffer[1] == 0x45 && buffer[2] == 0x4E && buffer[3] == 0x44) {
             //printf("FOUND IEND AT %d\n", byte);
             headers[head] = 3;
             headers[head+1] = byte;
-            head += 2;
+            head++;
             return head;
         }
         byte++;
