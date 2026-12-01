@@ -106,8 +106,8 @@ void main(int argc, char *argv[]) {
 
     printf(", fn - %d, len - %d\n", outBuff[0], len);
     printf("%s uncompress\n", f?"failed":"succeeded");
-    remove("out.txt");
-    out = fopen("out.txt", "wb");
+    remove(argv[2]);
+    out = fopen(argv[2], "wb");
 
     for(int h=0; h<img.height; h++) {
         int pxwidth = img.width*3+1;
