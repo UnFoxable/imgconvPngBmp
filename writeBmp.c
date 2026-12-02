@@ -18,6 +18,7 @@ struct meta {
     int bitClrImportant;
 };
 
+// ./writeBmp infile outfile width height
 int main(int argc, char *argv[]) {
     FILE *infile = fopen(argv[1], "r");
     FILE *file = fopen(argv[2], "wb");
