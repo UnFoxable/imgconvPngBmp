@@ -24,17 +24,16 @@ struct ihdr {
     int crc;
 };
 
-void main(int argc, char *argv[]) {
+unsigned char *decodePng(char *inFile, unsigned long int *width, unsigned long int *height) {
     unsigned char *buffer = calloc(CHUNK, 1);
     unsigned int *headers = calloc(CHUNK, sizeof(int));
-    FILE *file = fopen(argv[1], "rb");
-    FILE *out;
+    FILE *file = fopen(inFile, "rb");
     
     // Check for PNG Malformation
     fread(buffer, 8, 1, file);
     if (buffer[0] != 0x89 || buffer[1] != 0x50 || buffer[2] != 0x4E || buffer[3] != 0x47 || buffer[4] != 0x0D || buffer[5] != 0x0A || buffer[6] != 0x1A || buffer[7] != 0x0A) {
         printf("Png Malformed");
-        return;
+        return buffer;
     }
 
     // Find image Metadata
@@ -47,15 +46,15 @@ void main(int argc, char *argv[]) {
     img.height = readBuff(file, buffer, true);
     img.bitDepth = readBuff(file, buffer, false);
     img.colorType = readBuff(file, buffer, false);
-    if (readBuff(file, buffer, false) != 0) { printf("Bad Compression method, Png Malformed"); return; }
-    if (readBuff(file, buffer, false) != 0) { printf("Bad Filter method, Png Malformed"); return; }
-    if (readBuff(file, buffer, false) != 0) { printf("Does not support interlacing, Png Malformed"); return; }
+    if (readBuff(file, buffer, false) != 0) { printf("Bad Compression method, Png Malformed"); return buffer; }
+    if (readBuff(file, buffer, false) != 0) { printf("Bad Filter method, Png Malformed"); return buffer; }
+    if (readBuff(file, buffer, false) != 0) { printf("Does not support interlacing, Png Malformed"); return buffer; }
     img.crc = readBuff(file, buffer, true);
 
     // CRC Check
     fseek(file, headers[1], 0);
     fread(buffer, 17, 1, file);
-    if((int)crc(buffer, 17) != img.crc) { printf("CRC Failed\n"); return; }
+    if((int)crc(buffer, 17) != img.crc) { printf("CRC Failed\n"); return buffer; }
 
     printf("Width: %d\nHeight: %d\nbitDepth: %d\ncolorType: %d\n", img.width, img.height, img.bitDepth, img.colorType);
 
@@ -66,14 +65,13 @@ void main(int argc, char *argv[]) {
     printf("IDAT - %d", first);
     fseek(file, first-4, 0);
 
-    unsigned long read, inLen, len = 0;
+    unsigned long read = 0, inLen = 0, len = 0;
     unsigned long totalLen = (img.width*3+1)*img.height;
     unsigned char headerName[4];
     unsigned char *inBuff = realloc(buffer, totalLen);
-    unsigned char *merge = calloc(1, 1);
+    unsigned char *merge = calloc(4, 1);
     int crcStore[2];
 
-    // DO NOT TOUCH!!!
     // Parse through IDAT for length, identifier, data, crc
     do {
         fseek(file, first-4+read, 0);
@@ -90,7 +88,7 @@ void main(int argc, char *argv[]) {
         // CRC
         crcStore[0] = crc(merge, len+4);
         crcStore[1] = readBuff(file, merge+4, true);
-        if(crcStore[0] != crcStore[1]) { printf("\nCRC Failed\n%x, %x", crcStore[0], crcStore[1]); return; }
+        if(crcStore[0] != crcStore[1]) { printf("\nCRC Failed\n%x, %x", crcStore[0], crcStore[1]); return buffer; }
 
         fseek(file, 4, SEEK_CUR);
         fread(headerName, 1, 4, file);
@@ -106,8 +104,6 @@ void main(int argc, char *argv[]) {
 
     printf(", fn - %d, len - %d\n", outBuff[0], len);
     printf("%s uncompress\n", f?"failed":"succeeded");
-    remove(argv[2]);
-    out = fopen(argv[2], "wb");
 
     for(int h=0; h<img.height; h++) {
         int pxwidth = img.width*3+1;
@@ -116,34 +112,31 @@ void main(int argc, char *argv[]) {
 
         switch (outBuff[sect]) {
             case 0:
-                fwrite(outBuff+sect+1, pxwidth-1, 1, out);
+                // fwrite(outBuff+sect+1, pxwidth-1, 1, out);
                 break;
 
             case 1:
-                // fwrite(outBuff+sect, 1, 1, out);
                 min = 3;
 
                 for(int i=1; i<(pxwidth); i++) {
                     if (i > min) {
                         outBuff[sect+i] += outBuff[sect+i-min];
                     }
-                    fwrite(outBuff+sect+i, 1, 1, out);
+                    // fwrite(outBuff+sect+i, 1, 1, out);
                 }
                 break;
 
             case 2:
-                // fwrite(outBuff+sect, 1, 1, out);
 
                 for(int i=1; i<(pxwidth); i++) {
                     if (h > 0) {
                         outBuff[sect+i] += outBuff[sect+i-pxwidth];
                     }
-                    fwrite(outBuff+sect+i, 1, 1, out);
+                    // fwrite(outBuff+sect+i, 1, 1, out);
                 }
                 break;
                 
             case 3:
-                // fwrite(outBuff+sect, 1, 1, out);
                 min = 3;
 
                 for(int i=1; i<(pxwidth); i++) {
@@ -154,12 +147,11 @@ void main(int argc, char *argv[]) {
                     if (i > min) { b = outBuff[sect+i-min]; }
 
                     outBuff[sect+i] += floor((a + b) / 2);
-                    fwrite(outBuff+sect+i, 1, 1, out);
+                    // fwrite(outBuff+sect+i, 1, 1, out);
                 }
                 break;
 
             case 4:
-                // fwrite(outBuff+sect, 1, 1, out);
                 min = 3;
 
                 for(int i=1; i<(pxwidth); i++) {
@@ -181,14 +173,16 @@ void main(int argc, char *argv[]) {
                     else {Pr = c;}
 
                     outBuff[sect+i] += Pr;
-                    fwrite(outBuff+sect+i, 1, 1, out);
+                    // fwrite(outBuff+sect+i, 1, 1, out);
                 }
                 break;
         }
     }
 
-    fclose(out);
-    return;
+    width[0] = img.width;
+    height[0] = img.height;
+
+    return outBuff;
 }
 
 // Create integer from the buffer hex values

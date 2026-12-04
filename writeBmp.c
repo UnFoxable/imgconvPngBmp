@@ -19,7 +19,7 @@ struct meta {
 };
 
 // ./writeBmp infile outfile width height
-int main(int argc, char *argv[]) {
+void writeBmp(char *infile, char *outfile, char *width, char *height) {
     FILE *infile = fopen(argv[1], "r");
     FILE *file = fopen(argv[2], "wb");
     // ./writeBmp infile outfile width height
@@ -73,4 +73,5 @@ int main(int argc, char *argv[]) {
     fclose(infile);
     fclose(file);
     free(buffer);
+    return;
 }
