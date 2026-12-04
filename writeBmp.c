@@ -18,18 +18,15 @@ struct meta {
     int bitClrImportant;
 };
 
-// ./writeBmp infile outfile width height
-void writeBmp(char *infile, char *outfile, char *width, char *height) {
-    FILE *infile = fopen(argv[1], "r");
-    FILE *file = fopen(argv[2], "wb");
-    // ./writeBmp infile outfile width height
+void writeBmp(unsigned char *infile, char *outfile, unsigned long  *width, unsigned long  *height) {
+    FILE *file = fopen(outfile, "wb");
     struct meta meta;
     
     // DIB header
     meta.DibLen = 40;
     // Width && Height expressed in pixels
-    meta.width = atoi(argv[3]);
-    meta.height = atoi(argv[4]);
+    meta.width = width[0];
+    meta.height = height[0];
     meta.pxBits = 24;
     meta.bitCompression = 0;
     meta.bitSizeImage = ceil(meta.width*3.0/4.0)*4*meta.height; // bitmap image size
@@ -48,12 +45,15 @@ void writeBmp(char *infile, char *outfile, char *width, char *height) {
     // Pixel Array
     // 1 row of bytes must divisble by 4, pixels be damned
     int pad = meta.width % 4;
-    int hold, loc;
+    int hold = 0, loc = 0;
     unsigned char *buffer = calloc(meta.bitSizeImage+pad*meta.width, 1);
 
     for (int i=meta.height-1; i>=0; i--) {
-        fread(buffer+(meta.width*3*i+(pad*i)), 1, meta.width*3, infile);
-        memcpy(buffer+meta.width*3+meta.width*3*i+(pad*i), &pad, pad);
+        // Note: Add +1 to (meta.width*3) at infile+(meta.width*3+1) due to decodePng including the filter bit in buffer (before it didn't write filter bit to file)
+        memcpy(buffer+(meta.width*3*i+(pad*i)), infile+(meta.width*3+1)*(meta.height-1-i), meta.width*3);
+
+        // Go to &buffer, go forward the previous line (width*3pixels*height + padding*height) then go to next padding section (width*3pixels)
+        memcpy(buffer+meta.width*3*i+(pad*i)+meta.width*3, &pad, pad);
         // printf("tmp - %d, height - %d\n", meta.width*3+meta.width*3*i+(pad*i), i);
         
         for(int w=0; w<(meta.width*3); w+=3) {
@@ -61,16 +61,16 @@ void writeBmp(char *infile, char *outfile, char *width, char *height) {
             // printf(" width - %d, loc - %d\n", w, loc);
             
             // Hold first hex
-            hold = buffer[loc];
+            hold = buffer[loc+1];
             // Set first hex to third hex
-            buffer[loc] = buffer[loc+2];
+            buffer[loc+1] = buffer[loc+2];
             // Set third hex to first hex
             buffer[loc+2] = hold;
         }
     }
     fwrite(buffer, 1, meta.bitSizeImage, file);
 
-    fclose(infile);
+    // fclose(infile);
     fclose(file);
     free(buffer);
     return;
