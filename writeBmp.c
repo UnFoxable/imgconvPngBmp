@@ -3,20 +3,6 @@
 #include <string.h>
 #include <stdint.h>
 #include <math.h>
-// #include <stdbool.h>
-
-struct meta {
-    int size;
-    int offset;
-    int DibLen;
-    int width;
-    int height;
-    int pxBits;
-    int bitCompression;
-    int bitSizeImage;
-    int bitClrUsed;
-    int bitClrImportant;
-};
 
 void writeBmp(unsigned char *infile, char *outfile, unsigned long  *width, unsigned long  *height) {
     FILE *file = fopen(outfile, "wb");
@@ -38,7 +24,6 @@ void writeBmp(unsigned char *infile, char *outfile, unsigned long  *width, unsig
     meta.offset = 54; // where the bmp data starts
     meta.size = meta.offset+meta.bitSizeImage; // size of the entire file
     unsigned char fileHead[] = {0x42, 0x4d, meta.size, meta.size >> 8, meta.size >> 16, meta.size >> 24, 0x00, 0x00, 0x00, 0x00, meta.offset, meta.offset >> 8, meta.offset >> 16, meta.offset >> 24};
-    
     fwrite(fileHead, 1, sizeof(fileHead), file);
     fwrite(dibHead, 1, sizeof(dibHead), file);
 

@@ -9,7 +9,6 @@
 #include "zlib.h"
 #define CHUNK 65536
 
-int readBuff(FILE *file, unsigned char buffer[], bool typeInt);
 int findHeaders(FILE *file, unsigned char buffer[], unsigned int headers[]);
 
 void make_crc_table(void);
