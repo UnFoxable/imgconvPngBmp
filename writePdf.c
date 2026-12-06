@@ -2,43 +2,30 @@
 #include <string.h>
 #include <stdlib.h>
 
-struct meta {
-    int width;
-    int height;
-    int contlen;
-    int imglen;
-    long int exref4;
-    long int exref5;
-    long int exref6;
-    int stExref;
-    int totallen;
-    char strHold[256];
-};
-typedef struct meta meta;
-
-void intcat(unsigned char pdf[], meta meta, int num);
+void intcat(unsigned char pdf[], pdfmeta meta, int num);
 int calcLen(unsigned char pdf[]);
 int intlen(int num);
 
 // ./writePdf outfile width height hexadecimal (in text)
-int main(int argc, char *argv[]) {
-    FILE *file = fopen(argv[1], "wb");
-    meta meta;
+void writePdf(unsigned char *infile, char *outfile, unsigned long  *width, unsigned long  *height) {
+    FILE *file = fopen(outfile, "wb");
+    pdfmeta meta;
 
-    meta.width = atoi(argv[2]);
-    meta.height = atoi(argv[3]);
+    meta.width = width[0];
+    meta.height = height[0];
     meta.imglen = (meta.width*meta.height*3*2)+1; // (px width * px height * 3 rgb per pixel * 2 ascii per hex) + EOD(indicated by >)
     
-    unsigned char *scale = calloc(1000, 1);
+    // set content scale & find content length
+    unsigned char *scale = calloc(10+sizeof(meta.width)+sizeof(meta.height), 1);
     intcat(scale, meta, meta.width);
     strcat(scale, " 0 0 ");
     intcat(scale, meta, meta.height);
-    strcat(scale, " 0 ");
-    intcat(scale, meta, meta.height);
-    strcat(scale, "\n");
+    strcat(scale, " 0 0");
+    // intcat(scale, meta, meta.height);
+    strcat(scale, " cm\n");
     meta.contlen = calcLen(scale)+11;
 
-    unsigned char *pdf = calloc(1000, 1);
+    unsigned char *pdf = calloc(1000+meta.width*3*2*meta.height, 1);
     strcat(pdf, "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>"
         "\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources 4 0 R /MediaBox [0 0 ");
     intcat(pdf, meta, meta.width);
@@ -57,8 +44,19 @@ int main(int argc, char *argv[]) {
     strcat(pdf, " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ");
     intcat(pdf, meta, meta.imglen);
     strcat(pdf, " /Filter /ASCIIHexDecode >>\nstream\n");
-    strcat(pdf, argv[4]);
+
+    unsigned char *hold = calloc(meta.width*2*3*meta.height, 1);
+    printf("------------\n");
+    printf("width:%d, height:%d\n", meta.width, meta.height);
+
+    for (int i=meta.height-1; i>=0; i--) {
+        for(int x=0; x<meta.width*3; x++) {
+            sprintf(hold+(meta.width*3*i+x*2), "%02x", (infile+(meta.width*3+1)*(meta.height-1-i)+1+x)[0]);
+        }
+        strcat(pdf, (hold+(meta.width*3*i)));
+    }
     strcat(pdf, ">");
+
     strcat(pdf, "\nendstream\nendobj\n6 0 obj");
 
     meta.exref6 = calcLen(pdf)-7;
@@ -92,7 +90,7 @@ int main(int argc, char *argv[]) {
     fclose(file);
 }
 
-void intcat(unsigned char pdf[], meta meta, int num) {
+void intcat(unsigned char pdf[], pdfmeta meta, int num) {
     sprintf(meta.strHold, "%d", num);
     strcat(pdf, meta.strHold);
 }
