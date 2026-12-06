@@ -5,7 +5,7 @@
 #include "writePdf.c"
 #include "decodeBmp.c"
 // #include "extractPdf.c"
-// #include "writePng.c"
+#include "writePng.c"
 #include <stdio.h>
 #include <stdlib.h>
 #include <regex.h>
@@ -40,7 +40,7 @@ void main(int argc, char *argv[]) {
         buffer = decodeBmp(argv[1], width, height);
 
         if(regmatch(argv[2], "^.*.png$", 0, offset) == 0) {
-            writePng()
+            writePng(buffer, argv[2], width, height);
         } else if(regmatch(argv[2], "^.*.pdf$", 0, offset) == 0) {
             writePdf(buffer, argv[2], width, height);
         } else { printf("could not match file extension\n"); exit(1); }
