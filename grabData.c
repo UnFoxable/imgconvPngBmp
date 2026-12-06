@@ -33,9 +33,16 @@ unsigned char *decodePng(char *inFile, unsigned long int *width, unsigned long i
     img.height = readBuff(file, buffer, true);
     img.bitDepth = readBuff(file, buffer, false);
     img.colorType = readBuff(file, buffer, false);
+<<<<<<< HEAD:grabData.c
     if (readBuff(file, buffer, false) != 0) { printf("Bad Compression method, Png Malformed"); return buffer; }
     if (readBuff(file, buffer, false) != 0) { printf("Bad Filter method, Png Malformed"); return buffer; }
     if (readBuff(file, buffer, false) != 0) { printf("Does not support interlacing, Png Malformed"); return buffer; }
+=======
+    if (img.colorType != 2) { printf("Only ColorType 2 (truecolour) is supported"); exit(1); }
+    if (readBuff(file, buffer, false) != 0) { printf("Bad Compression method, Png Malformed"); exit(1); }
+    if (readBuff(file, buffer, false) != 0) { printf("Bad Filter method, Png Malformed"); exit(1); }
+    if (readBuff(file, buffer, false) != 0) { printf("Does not support interlacing, Png Malformed"); exit(1); }
+>>>>>>> c07cbd3 (add writepng.c):decodePng.c
     img.crc = readBuff(file, buffer, true);
 
     // CRC Check

@@ -100,3 +100,21 @@ unsigned long crc(unsigned char *buf, int len)
 {
   return update_crc(0xffffffffL, buf, len) ^ 0xffffffffL;
 }
+
+// print buffer
+void printbuff(unsigned char *infile, int width, int height) {
+    for(int h=1; h<=height; h++) {
+        for(int w=1; w<width*3+1; w++) {
+            printf("%02x", (infile+w*h)[0]);
+        } 
+        printf("\n");
+    }
+    return;
+}
+
+void cleanbuff(unsigned char *buffer, unsigned long length) {
+  for(int i=0; i<length; i++) {
+    buffer[i] = 0;
+  }
+  return;
+};

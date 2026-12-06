@@ -18,15 +18,6 @@ void main(int argc, char *argv[]) {
     unsigned char *buffer;
     regmatch_t offset[1];
 
-    // read buffer
-    // printf("-----------\n");
-    // for(int h=1; h<=height[0]; h++) {
-    //     for(int w=1; w<width[0]*3+1; w++) {
-    //         printf("%02x", (buffer+w*h)[0]);
-    //     } 
-    //     printf("\n");
-    // }
-
     if(regmatch(argv[1], "^.*.png$", 0, offset) == 0) {
         buffer = decodePng(argv[1], width, height);
 

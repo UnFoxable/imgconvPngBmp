@@ -34,3 +34,20 @@ struct bmpmeta {
     int bitClrImportant;
 };
 typedef struct bmpmeta bmpmeta;
+
+struct pngscanline {
+    unsigned char *scanline1; // calculate scanline
+    unsigned char *scanline2;
+    unsigned char *scanline3;
+    unsigned char *scanline4;
+    unsigned char *scanline0;
+    unsigned char *scanlineroot;
+    unsigned long int filter0; // store filter result
+    unsigned long int filter1;
+    unsigned long int filter2;
+    unsigned long int filter3;
+    unsigned long int filter4;
+    unsigned long int minfilter;
+    unsigned char filterbit;
+};
+typedef struct pngscanline pngscanline;
